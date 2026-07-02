@@ -1,0 +1,194 @@
+# ============================================================
+#  docker-compose.yml
+#  Sales ETL Pipeline — Full Stack
+#
+#  Services:
+#    postgres       — PostgreSQL 15 data warehouse
+#    airflow-init   — One-time Airflow DB init + admin user
+#    airflow-web    — Airflow Webserver (UI at :8080)
+#    airflow-sched  — Airflow Scheduler
+#    airflow-worker — Airflow Worker (LocalExecutor)
+#    mock-api       — Flask mock Sales REST API (at :5001)
+#    etl-runner     — One-shot ETL runner for manual execution
+#
+#  Usage:
+#    docker-compose up -d
+#    docker-compose logs -f airflow-sched
+#    docker-compose down -v    (remove all data)
+# ============================================================
+
+version: "3.9"
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.airflow
+  env_file: .env
+  environment:
+    - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+    - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://etl_user:etl_password_2026@postgres:5432/sales_dw
+    - AIRFLOW__CORE__FERNET_KEY=${AIRFLOW__CORE__FERNET_KEY}
+    - AIRFLOW__CORE__LOAD_EXAMPLES=False
+    - AIRFLOW__WEBSERVER__SECRET_KEY=${AIRFLOW__WEBSERVER__SECRET_KEY}
+    - PYTHONPATH=/opt/airflow
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./extract:/opt/airflow/extract
+    - ./transform:/opt/airflow/transform
+    - ./load:/opt/airflow/load
+    - ./utils:/opt/airflow/utils
+    - ./config:/opt/airflow/config
+    - ./sql:/opt/airflow/sql
+    - ./scripts:/opt/airflow/scripts
+    - airflow_logs:/opt/airflow/logs
+    - airflow_data:/opt/airflow/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - etl_network
+
+services:
+  # ── PostgreSQL Data Warehouse ───────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: sales_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       sales_dw
+      POSTGRES_USER:     etl_user
+      POSTGRES_PASSWORD: etl_password_2026
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/create_tables.sql:/docker-entrypoint-initdb.d/01_create_tables.sql
+      - ./sql/analytical_views.sql:/docker-entrypoint-initdb.d/02_analytical_views.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etl_user -d sales_dw"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - etl_network
+
+  # ── Airflow Init (runs once) ────────────────────────────────────────────────
+  airflow-init:
+    <<: *airflow-common
+    container_name: airflow_init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db init
+        airflow db upgrade
+        airflow users create \
+          --username ${AIRFLOW_ADMIN_USERNAME:-admin} \
+          --password ${AIRFLOW_ADMIN_PASSWORD:-admin} \
+          --firstname Admin \
+          --lastname User \
+          --role Admin \
+          --email admin@salesetl.com
+        echo "Airflow initialized successfully"
+    restart: "no"
+
+  # ── Airflow Webserver ───────────────────────────────────────────────────────
+  airflow-web:
+    <<: *airflow-common
+    container_name: airflow_webserver
+    restart: unless-stopped
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  # ── Airflow Scheduler ───────────────────────────────────────────────────────
+  airflow-sched:
+    <<: *airflow-common
+    container_name: airflow_scheduler
+    restart: unless-stopped
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname $(hostname)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  # ── Mock Sales REST API ─────────────────────────────────────────────────────
+  mock-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.etl
+    container_name: sales_mock_api
+    restart: unless-stopped
+    command: python extract/mock_api.py --host 0.0.0.0 --port 5001
+    env_file: .env
+    environment:
+      - PYTHONPATH=/app
+    ports:
+      - "5001:5001"
+    volumes:
+      - airflow_data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:5001/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - etl_network
+
+  # ── ETL Runner (manual / one-shot) ─────────────────────────────────────────
+  etl-runner:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.etl
+    container_name: sales_etl_runner
+    env_file: .env
+    environment:
+      - PYTHONPATH=/app
+      - POSTGRES_HOST=postgres
+    volumes:
+      - airflow_data:/app/data
+      - ./logs:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles:
+      - manual     # Only starts with: docker-compose --profile manual up etl-runner
+    networks:
+      - etl_network
+    command: >
+      sh -c "python scripts/generate_sample_data.py --days 30 &&
+             echo 'Data generated. ETL runner ready.'"
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+    driver: local
+  airflow_logs:
+    driver: local
+  airflow_data:
+    driver: local
+
+# ── Networks ──────────────────────────────────────────────────────────────────
+networks:
+  etl_network:
+    driver: bridge

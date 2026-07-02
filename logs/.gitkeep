@@ -1,0 +1,4 @@
+# Pipeline logs are written here automatically
+# pipeline.log — All INFO+ events
+# errors.log   — WARNING+ events only
+# pipeline_summary_YYYY-MM-DD.txt — Daily run summaries

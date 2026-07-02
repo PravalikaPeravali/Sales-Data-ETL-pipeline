@@ -1,0 +1,53 @@
+# Secrets
+.env
+*.env
+
+# Data files (too large for git)
+data/raw/*
+data/processed/*
+data/errors/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/errors/.gitkeep
+
+# Logs
+logs/*.log
+logs/*.txt
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+*.xml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Airflow
+airflow.db
+airflow.cfg
+airflow_home/

@@ -1,0 +1,2 @@
+# This directory stores invalid/rejected records from the validation layer
+# Files: invalid_YYYY_MM_DD_HHMMSS.csv with _validation_error column

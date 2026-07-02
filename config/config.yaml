@@ -1,0 +1,104 @@
+# ============================================================
+#  Sales ETL Pipeline — Central Configuration
+# ============================================================
+
+database:
+  host: "${POSTGRES_HOST:-localhost}"
+  port: 5432
+  name: sales_dw
+  user: etl_user
+  password: "${POSTGRES_PASSWORD:-etl_password_2026}"
+  schema: public
+
+paths:
+  raw_data:       "data/raw"
+  processed_data: "data/processed"
+  error_data:     "data/errors"
+  logs:           "logs"
+
+api:
+  base_url:    "http://localhost:5001"
+  endpoint:    "/sales"
+  api_key:     "${MOCK_API_KEY:-sales-api-key-2026}"
+  timeout_sec: 30
+  max_retries: 3
+
+business_rules:
+  tax_rate:          0.18      # GST 18%
+  cogs_rate:         0.65      # 65% cost of goods sold
+  valid_payment_modes:
+    - UPI
+    - Card
+    - Cash
+    - NetBanking
+
+  valid_cities:
+    - Hyderabad
+    - Bangalore
+    - Delhi
+    - Mumbai
+    - Chennai
+    - Kolkata
+    - Pune
+    - Ahmedabad
+    - Jaipur
+    - Surat
+
+  product_categories:
+    Electronics:
+      - Laptop
+      - Smartphone
+      - Tablet
+      - Headphones
+      - Smartwatch
+      - Camera
+    Accessories:
+      - Mouse
+      - Keyboard
+      - USB Hub
+      - Webcam
+      - Monitor Stand
+    Peripherals:
+      - Monitor
+      - Printer
+      - External SSD
+      - Power Bank
+
+  price_ranges:
+    Laptop:        [35000, 150000]
+    Smartphone:    [8000,  80000]
+    Tablet:        [12000, 60000]
+    Headphones:    [500,   15000]
+    Smartwatch:    [2000,  25000]
+    Camera:        [15000, 100000]
+    Mouse:         [300,   3000]
+    Keyboard:      [500,   8000]
+    USB Hub:       [400,   2500]
+    Webcam:        [800,   5000]
+    Monitor Stand: [600,   3000]
+    Monitor:       [8000,  50000]
+    Printer:       [5000,  30000]
+    External SSD:  [2000,  15000]
+    Power Bank:    [800,   5000]
+
+data_generation:
+  num_records_per_day: 500
+  error_rate:          0.05    # 5% invalid records injected
+  duplicate_rate:      0.03    # 3% duplicate records injected
+  start_date:          "2026-01-01"
+  num_days:            30
+
+airflow:
+  schedule_interval: "0 6 * * *"   # 6 AM daily
+  start_date:        "2026-01-01"
+  retries:           2
+  retry_delay_min:   5
+  email_on_failure:  false
+  email_on_retry:    false
+
+logging:
+  level:             INFO
+  format:            "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+  date_format:       "%Y-%m-%d %H:%M:%S"
+  max_bytes:         10485760   # 10 MB
+  backup_count:      5
